@@ -1,6 +1,9 @@
 const profileId = localStorage.getItem("style-edit-profile") || crypto.randomUUID();
 localStorage.setItem("style-edit-profile", profileId);
-const state = { profileId, products: [], outfits: [], look: {}, cart: readCart(), selectedProduct: null, fit: null, toastTimer: null };
+const currentView = document.documentElement.dataset.view || (location.pathname === "/lookbook" ? "lookbook" : location.pathname === "/shop" ? "shop" : location.pathname === "/new-in" ? "new-in" : "home");
+document.documentElement.dataset.view = currentView;
+const cart = readCart();
+const state = { profileId, products: [], outfits: [], look: {}, cart, cartHistory: readCartHistory("style-edit-cart-history", cart), cartRedoHistory: readCartHistory("style-edit-cart-redo", cart), selectedProduct: null, fit: null, pendingRegularProductId: null, regularFitTimers: new Map(), toastTimer: null };
 const productGrid = document.querySelector("#product-grid");
 const api = async (path, options = {}) => {
   const response = await fetch(path, { headers: { "Content-Type": "application/json" }, ...options });
@@ -8,10 +11,65 @@ const api = async (path, options = {}) => {
   if (!response.ok) throw new Error(result?.error || "Something went wrong. Please try again.");
   return result;
 };
-function readCart() { try { return JSON.parse(localStorage.getItem("style-edit-cart") || "[]"); } catch { return []; } }
-function persistCart() { localStorage.setItem("style-edit-cart", JSON.stringify(state.cart)); updateCartCount(); }
+function readCart() {
+  try {
+    const items = JSON.parse(localStorage.getItem("style-edit-cart") || "[]");
+    return Array.isArray(items) ? items.filter((item) => item && typeof item === "object").map((item) => ({ ...item, cartItemId: typeof item.cartItemId === "string" ? item.cartItemId : crypto.randomUUID() })) : [];
+  } catch { return []; }
+}
+function readCartHistory(key, cartItems) {
+  try {
+    const history = JSON.parse(localStorage.getItem(key) || "[]");
+    if (!Array.isArray(history)) return [];
+    return history.flatMap((event) => {
+      if (event?.type === "remove" && Number.isInteger(event.index) && typeof event.item?.cartItemId === "string") {
+        return [{ type: "remove", item: event.item, index: event.index }];
+      }
+      if (event?.type === "add") {
+        const removedItem = history.find((entry) => entry?.type === "remove" && entry.item?.cartItemId === event.cartItemId)?.item;
+        const item = event.item?.cartItemId ? event.item : cartItems.find((entry) => entry.cartItemId === event.cartItemId) || removedItem;
+        if (item && typeof item.cartItemId === "string") {
+          const cartIndex = cartItems.findIndex((entry) => entry.cartItemId === item.cartItemId);
+          return [{ type: "add", item, index: Number.isInteger(event.index) ? event.index : Math.max(0, cartIndex) }];
+        }
+      }
+      return [];
+    }).slice(-20);
+  } catch { return []; }
+}
+function pushCartHistory(history, event) {
+  history.push(event);
+  if (history.length > 20) history.shift();
+}
+function recordCartEvent(event) {
+  pushCartHistory(state.cartHistory, event);
+  state.cartRedoHistory = [];
+}
+function applyCartEvent(event, applied) {
+  const shouldBeInCart = (event.type === "add") === applied;
+  const itemIndex = state.cart.findIndex((item) => item.cartItemId === event.item.cartItemId);
+  if (shouldBeInCart) {
+    if (itemIndex >= 0) return false;
+    const index = Math.min(Math.max(event.index, 0), state.cart.length);
+    state.cart.splice(index, 0, event.item);
+  } else {
+    if (itemIndex < 0) return false;
+    state.cart.splice(itemIndex, 1);
+  }
+  return true;
+}
+function persistCart() {
+  localStorage.setItem("style-edit-cart", JSON.stringify(state.cart));
+  localStorage.setItem("style-edit-cart-history", JSON.stringify(state.cartHistory));
+  localStorage.setItem("style-edit-cart-redo", JSON.stringify(state.cartRedoHistory));
+  updateCartCount();
+}
 function money(amount) { return `₹${Number(amount).toLocaleString("en-IN")}`; }
-function imageUrl(product, width = 680) { return `https://images.unsplash.com/${product.image}?auto=format&fit=crop&w=${width}&q=80`; }
+function imageUrl(product, width = 680) {
+  return product.image.startsWith("https://")
+    ? product.image
+    : `https://images.unsplash.com/${product.image}?auto=format&fit=crop&w=${width}&q=80`;
+}
 function productById(id) { return state.products.find((product) => product.id === id); }
 function escapeHtml(value) { return String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]); }
 function showToast(message) {
@@ -36,13 +94,38 @@ function filteredProducts() {
   );
 }
 function renderProducts() {
+  state.regularFitTimers.forEach((timer) => clearTimeout(timer));
+  state.regularFitTimers.clear();
   const products = filteredProducts();
-  document.querySelector("#result-count").textContent = `${products.length} lovely ${products.length === 1 ? "find" : "finds"}`;
   productGrid.innerHTML = products.length ? products.map((product) => `
     <article class="product-card">
-      <div class="product-image-wrap"><img class="product-image" src="${imageUrl(product)}" alt="${escapeHtml(product.name)}" loading="lazy" onerror="this.style.opacity='0'"><span class="product-tag">${escapeHtml(product.occasion.toUpperCase())}</span><button class="quick-add" data-add="${product.id}">FIND MY FIT &nbsp; +</button></div>
+      <div class="product-image-wrap"><img class="product-image" src="${imageUrl(product)}" alt="${escapeHtml(product.name)}" loading="lazy" onerror="this.style.opacity='0'"><span class="product-tag">${escapeHtml(product.occasion.toUpperCase())}</span></div>
+      <div class="product-actions"><button class="quick-add" data-add="${product.id}">${currentView === "lookbook" ? "ADD TO LOOK" : "FIND MY FIT"} &nbsp; +</button><button class="regular-fit-button" type="button" data-regular-fit="${escapeHtml(product.id)}">REGULAR</button><span class="regular-fit-result" data-regular-result="${escapeHtml(product.id)}" role="status" aria-live="polite"></span></div>
       <div class="product-meta"><span class="product-brand">${escapeHtml(product.brand.toUpperCase())}</span><p class="product-name">${escapeHtml(product.name)}</p><div class="product-bottom"><strong class="product-price">${money(product.price)}</strong><span class="product-colour">${escapeHtml(product.color)}</span></div><span class="product-fit">Sizes ${product.sizes.join(" · ")}</span></div>
     </article>`).join("") : `<p class="empty-note">No matches just yet. Try a different filter?</p>`;
+}
+const newArrivalSets = [
+  { name: "Easy layers, just landed", topId: "top-01", bottomId: "bottom-03", shippedAt: "2026-12-18" },
+  { name: "The festive refresh", topId: "top-02", bottomId: "bottom-04", shippedAt: "2026-12-06" },
+  { name: "After-hours in colour", topId: "top-03", bottomId: "bottom-02", shippedAt: "2026-11-27" },
+];
+function renderNewIn() {
+  const grid = document.querySelector("#new-in-grid");
+  const now = Date.now();
+  const dayMs = 24 * 60 * 60 * 1000;
+  const recentSets = newArrivalSets.flatMap((set) => {
+    const shippedAt = Date.parse(`${set.shippedAt}T00:00:00Z`);
+    const top = productById(set.topId);
+    const bottom = productById(set.bottomId);
+    if (!top || !bottom || !Number.isFinite(shippedAt) || shippedAt > now || now - shippedAt >= 30 * dayMs) return [];
+    const daysAgo = Math.floor((now - shippedAt) / dayMs);
+    const shippedLabel = daysAgo === 0 ? "SHIPPED TODAY" : `SHIPPED ${daysAgo} DAYS AGO`;
+    return [`<a class="new-in-card" href="/lookbook?top=${encodeURIComponent(top.id)}&amp;bottom=${encodeURIComponent(bottom.id)}">
+      <div class="new-in-images"><img src="${imageUrl(top)}" alt="${escapeHtml(top.name)}" loading="lazy"><img src="${imageUrl(bottom)}" alt="${escapeHtml(bottom.name)}" loading="lazy"></div>
+      <div class="new-in-details"><span class="new-in-shipped">${shippedLabel} · NEW IN</span><h3>${escapeHtml(set.name)}</h3><p>${escapeHtml(top.name)} + ${escapeHtml(bottom.name)}</p><div><strong>${money(top.price + bottom.price)}</strong><span>BUILD THIS PAIR →</span></div></div>
+    </a>`];
+  });
+  grid.innerHTML = recentSets.length ? recentSets.join("") : `<p class="empty-note">No outfit pairs shipped in the last 30 days just yet.</p>`;
 }
 function renderLook() {
   const slots = document.querySelector("#look-slots");
@@ -50,13 +133,24 @@ function renderLook() {
     const product = state.look[slot.dataset.slot];
     slot.innerHTML = product
       ? `<span class="slot-number">${slot.dataset.slot === "Top" ? "01" : slot.dataset.slot === "Bottom" ? "02" : "03"}</span><span class="slot-placeholder"><img src="${imageUrl(product, 300)}" alt="${escapeHtml(product.name)}" onerror="this.style.opacity='0'"></span><strong>${escapeHtml(product.name)}</strong>`
-      : `<span class="slot-number">${slot.dataset.slot === "Top" ? "01" : slot.dataset.slot === "Bottom" ? "02" : "03"}</span><span class="slot-placeholder">＋</span><strong>${slot.dataset.slot === "Footwear" ? "Pick the finishing touch" : `Pick a ${slot.dataset.slot.toLowerCase()}`}</strong>`;
+      : `<span class="slot-number">${slot.dataset.slot === "Top" ? "01" : slot.dataset.slot === "Bottom" ? "02" : "03"}</span><span class="slot-placeholder">＋</span><strong>${slot.dataset.slot === "Footwear" ? "Pick footwear or an accessory" : `Pick a ${slot.dataset.slot.toLowerCase()}`}</strong>`;
   });
   const chosen = Object.values(state.look);
   document.querySelector("#outfit-total").textContent = money(chosen.reduce((total, product) => total + product.price, 0));
   const complete = ["Top", "Bottom", "Footwear"].every((slot) => state.look[slot]);
   document.querySelector("#save-outfit").disabled = !complete;
   document.querySelector("#share-outfit").disabled = !complete;
+}
+function lookSlotFor(product) {
+  return product.category === "Accessory" ? "Footwear" : product.category;
+}
+function addProductToLook(product) {
+  if (!state.pendingSlot || !product) return;
+  state.look[state.pendingSlot] = product;
+  document.querySelector("#builder-message").textContent = `${product.name} is in your look. Keep going!`;
+  state.pendingSlot = null;
+  renderLook();
+  document.querySelector("#builder").scrollIntoView({ behavior: "smooth" });
 }
 function renderSaved() {
   const container = document.querySelector("#saved-grid");
@@ -69,6 +163,19 @@ function updateCartCount() {
   const count = state.cart.length;
   document.querySelector("#cart-count").textContent = count;
   document.querySelector("#drawer-count").textContent = count;
+  document.querySelector("#undo-cart").disabled = !state.cartHistory.length;
+  document.querySelector("#redo-cart").disabled = !state.cartRedoHistory.length;
+}
+function addProductToCart(product, size, fit) {
+  const item = { cartItemId: crypto.randomUUID(), productId: product.id, size, fit };
+  const index = state.cart.length;
+  state.cart.splice(index, 0, item);
+  recordCartEvent({ type: "add", item, index });
+  persistCart();
+  const checkoutArea = document.querySelector("#checkout-area");
+  delete checkoutArea.dataset.mode;
+  checkoutArea.innerHTML = "";
+  renderCart();
 }
 function renderCart() {
   const container = document.querySelector("#cart-items");
@@ -110,6 +217,37 @@ function recommendFit(height, weight, preference, product) {
   const confidence = Math.max(64, Math.min(95, 92 - Math.round(Math.abs(bmi - 22) * 1.5) - distance * 14 - (preference === "Regular" ? 0 : 3)));
   return { size, confidence, adjusted: size !== recommended };
 }
+function openSizeProfile(pendingProductId = null) {
+  state.pendingRegularProductId = pendingProductId;
+  document.querySelector("#profile-height").value = localStorage.getItem("style-edit-height") || "";
+  document.querySelector("#profile-weight").value = localStorage.getItem("style-edit-weight") || "";
+  document.querySelector("#profile-preference").value = localStorage.getItem("style-edit-preference") || "Regular";
+  document.querySelector("#size-profile-status").textContent = "";
+  document.querySelector("#size-profile-dialog").showModal();
+}
+function showRegularRecommendation(product, card) {
+  const height = Number(localStorage.getItem("style-edit-height"));
+  const weight = Number(localStorage.getItem("style-edit-weight"));
+  if (height < 120 || height > 220 || weight < 30 || weight > 200) {
+    openSizeProfile(product.id);
+    document.querySelector("#size-profile-status").textContent = "Save your height and weight to see your regular-fit size.";
+    return;
+  }
+  const fit = recommendFit(height, weight, "Regular", product);
+  const result = card?.querySelector(".regular-fit-result");
+  if (result) {
+    const message = `Size ${fit.size} · ${fit.confidence}% confidence`;
+    const existingTimer = state.regularFitTimers.get(product.id);
+    if (existingTimer) clearTimeout(existingTimer);
+    result.textContent = message;
+    state.regularFitTimers.set(product.id, setTimeout(() => {
+      if (result.textContent === message) result.textContent = "";
+      state.regularFitTimers.delete(product.id);
+    }, 1000));
+  }
+  addProductToCart(product, fit.size, "Regular");
+  showToast(`Size ${fit.size} added to your bag.`);
+}
 function openFitAdvisor(product) {
   state.selectedProduct = product;
   state.fit = null;
@@ -136,20 +274,48 @@ document.querySelector("#calculate-fit").addEventListener("click", () => {
   result.innerHTML = `<div class="fit-result-head"><strong>Your starting size: ${state.fit.size}</strong><span>${state.fit.confidence}% fit confidence</span></div><div class="confidence-track"><span style="width:${state.fit.confidence}%"></span></div><p>${state.fit.adjusted ? "We suggested the closest available size for this piece. " : ""}${preference} fit · A helpful estimate, not a guarantee.</p><button class="button button-dark full-button" id="add-fitted-item">ADD SIZE ${state.fit.size} TO BAG <span>→</span></button>`;
   result.classList.add("is-visible");
   document.querySelector("#add-fitted-item").addEventListener("click", () => {
-    state.cart.push({ productId: state.selectedProduct.id, size: state.fit.size, fit: preference });
-    persistCart();
-    const checkoutArea = document.querySelector("#checkout-area");
-    delete checkoutArea.dataset.mode;
-    checkoutArea.innerHTML = "";
-    renderCart();
+    addProductToCart(state.selectedProduct, state.fit.size, preference);
     document.querySelector("#fit-dialog").close();
     document.querySelector("#cart-dialog").showModal();
     showToast("Good choice. Added to your bag.");
   });
 });
+document.querySelector("#open-size").addEventListener("click", () => openSizeProfile());
+document.querySelector("#size-profile-dialog").addEventListener("close", () => {
+  state.pendingRegularProductId = null;
+});
+document.querySelector("#size-profile-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const height = Number(document.querySelector("#profile-height").value);
+  const weight = Number(document.querySelector("#profile-weight").value);
+  const preference = document.querySelector("#profile-preference").value;
+  localStorage.setItem("style-edit-height", String(height));
+  localStorage.setItem("style-edit-weight", String(weight));
+  localStorage.setItem("style-edit-preference", preference);
+  const pendingProductId = state.pendingRegularProductId;
+  state.pendingRegularProductId = null;
+  document.querySelector("#size-profile-dialog").close();
+  showToast("Your measurements are saved for size suggestions.");
+  if (pendingProductId) {
+    const product = productById(pendingProductId);
+    const card = [...productGrid.querySelectorAll(".product-card")].find((item) => item.querySelector("[data-regular-fit]")?.dataset.regularFit === pendingProductId);
+    if (product) showRegularRecommendation(product, card);
+  }
+});
 document.querySelector("#product-grid").addEventListener("click", (event) => {
+  const regularButton = event.target.closest("[data-regular-fit]");
+  if (regularButton) {
+    const product = productById(regularButton.dataset.regularFit);
+    if (product) showRegularRecommendation(product, regularButton.closest(".product-card"));
+    return;
+  }
   const button = event.target.closest("[data-add]");
-  if (button) openFitAdvisor(productById(button.dataset.add));
+  if (button) {
+    const product = productById(button.dataset.add);
+    if (currentView === "lookbook" && state.pendingSlot) addProductToLook(product);
+    else openFitAdvisor(product);
+    return;
+  }
 });
 document.querySelector("#look-slots").addEventListener("click", (event) => {
   const slot = event.target.closest(".look-slot")?.dataset.slot;
@@ -157,7 +323,9 @@ document.querySelector("#look-slots").addEventListener("click", (event) => {
   document.querySelector("#category-filter").value = slot === "Footwear" ? "Footwear" : slot;
   document.querySelector("#catalog").scrollIntoView({ behavior: "smooth" });
   renderProducts();
-  document.querySelector("#builder-message").textContent = `Choose any ${slot.toLowerCase()} piece, then come back to your look.`;
+  document.querySelector("#builder-message").textContent = slot === "Footwear"
+    ? "Choose footwear or change the category to Accessory."
+    : `Choose any ${slot.toLowerCase()} piece, then come back to your look.`;
   state.pendingSlot = slot;
 });
 document.querySelector("#product-grid").addEventListener("click", (event) => {
@@ -165,15 +333,19 @@ document.querySelector("#product-grid").addEventListener("click", (event) => {
   if (!card || event.target.closest("[data-add]") || !state.pendingSlot) return;
   const visibleProducts = filteredProducts();
   const product = visibleProducts[[...productGrid.querySelectorAll(".product-card")].indexOf(card)];
-  if (!product) return;
-  state.look[state.pendingSlot] = product;
-  document.querySelector("#builder-message").textContent = `${product.name} is in your look. Keep going!`;
-  state.pendingSlot = null;
-  renderLook();
-  document.querySelector("#builder").scrollIntoView({ behavior: "smooth" });
+  addProductToLook(product);
 });
-document.querySelectorAll("#search,#category-filter,#occasion-filter,#budget-filter,#size-filter").forEach((control) => control.addEventListener(control.tagName === "INPUT" ? "input" : "change", renderProducts));
-document.querySelector("#search-focus").addEventListener("click", () => { document.querySelector("#catalog").scrollIntoView({ behavior: "smooth" }); document.querySelector("#search").focus({ preventScroll: true }); });
+const catalogSearch = document.querySelector("#search");
+const headerSearch = document.querySelector("#header-search");
+catalogSearch.addEventListener("input", () => {
+  headerSearch.value = catalogSearch.value;
+  renderProducts();
+});
+headerSearch.addEventListener("input", () => {
+  catalogSearch.value = headerSearch.value;
+  renderProducts();
+});
+document.querySelectorAll("#category-filter,#occasion-filter,#budget-filter,#size-filter").forEach((control) => control.addEventListener("change", renderProducts));
 document.querySelector("#save-outfit").addEventListener("click", async () => {
   try {
     const outfit = await api("/api/outfits", { method: "POST", body: JSON.stringify({ name: "My feel-good look", profileId: state.profileId, items: ["Top", "Bottom", "Footwear"].map((slot) => state.look[slot].id) }) });
@@ -185,7 +357,7 @@ document.querySelector("#save-outfit").addEventListener("click", async () => {
   } catch (error) { showToast(error.message); }
 });
 async function shareOutfit(outfit) {
-  const shareUrl = `${location.origin}/?look=${encodeURIComponent(outfit.id)}#saved`;
+  const shareUrl = `${location.origin}/lookbook?look=${encodeURIComponent(outfit.id)}#saved`;
   try {
     await navigator.clipboard.writeText(shareUrl);
     showToast("Share link copied. Send a little inspiration.");
@@ -210,17 +382,38 @@ document.querySelector("#saved-grid").addEventListener("click", async (event) =>
   if (load) {
     const outfit = state.outfits.find((item) => item.id === load.dataset.load);
     if (!outfit) return;
-    outfit.items.map(productById).filter(Boolean).forEach((product) => { state.look[product.category] = product; });
+    outfit.items.map(productById).filter(Boolean).forEach((product) => { state.look[lookSlotFor(product)] = product; });
     renderLook();
-    document.querySelector("#builder").scrollIntoView({ behavior: "smooth" });
+    location.href = `/lookbook?look=${encodeURIComponent(outfit.id)}`;
   }
 });
 document.querySelector("#open-cart").addEventListener("click", () => { renderCart(); document.querySelector("#cart-dialog").showModal(); });
 document.querySelector("#close-cart").addEventListener("click", () => document.querySelector("#cart-dialog").close());
+document.querySelector("#undo-cart").addEventListener("click", () => {
+  const event = state.cartHistory[state.cartHistory.length - 1];
+  if (!event || !applyCartEvent(event, false)) return;
+  state.cartHistory.pop();
+  pushCartHistory(state.cartRedoHistory, event);
+  persistCart();
+  renderCart();
+  showToast(event.type === "add" ? "The last item added was undone." : "The last item removal was undone.");
+});
+document.querySelector("#redo-cart").addEventListener("click", () => {
+  const event = state.cartRedoHistory[state.cartRedoHistory.length - 1];
+  if (!event || !applyCartEvent(event, true)) return;
+  state.cartRedoHistory.pop();
+  pushCartHistory(state.cartHistory, event);
+  persistCart();
+  renderCart();
+  showToast(event.type === "add" ? "The item was added back to your bag." : "The last item removal was redone.");
+});
 document.querySelector("#cart-items").addEventListener("click", (event) => {
   const button = event.target.closest("[data-remove]");
   if (!button) return;
-  state.cart.splice(Number(button.dataset.remove), 1);
+  const index = Number(button.dataset.remove);
+  if (!Number.isInteger(index) || index < 0 || index >= state.cart.length) return;
+  const [item] = state.cart.splice(index, 1);
+  recordCartEvent({ type: "remove", item, index });
   persistCart();
   renderCart();
 });
@@ -242,6 +435,8 @@ document.querySelector("#checkout-area").addEventListener("submit", async (event
     const order = await api("/api/orders", { method: "POST", body: JSON.stringify({ items: state.cart, customer: { name: form.get("name"), email: form.get("email") } }) });
     const purchased = [...state.cart];
     state.cart = [];
+    state.cartHistory = [];
+    state.cartRedoHistory = [];
     persistCart();
     document.querySelector("#checkout-area").dataset.mode = "success";
     document.querySelector("#checkout-area").innerHTML = `<div class="checkout-success"><strong>Well, this is exciting.</strong>Order #${escapeHtml(order.id)} is placed. Your outfit journey starts now.</div><button class="button button-outline full-button" id="leave-feedback">TELL US HOW THE FIT FEELS</button>`;
@@ -275,17 +470,28 @@ async function start() {
     state.products = await api("/api/products");
     state.outfits = await api(`/api/outfits?profileId=${encodeURIComponent(state.profileId)}`);
     renderProducts();
+    renderNewIn();
     renderLook();
     renderSaved();
     renderCart();
     await renderInsights();
-    const sharedId = new URLSearchParams(location.search).get("look");
+    const params = new URLSearchParams(location.search);
+    const sharedId = params.get("look");
     if (sharedId) {
       const sharedOutfit = await api(`/api/outfits/${encodeURIComponent(sharedId)}`);
       state.look = {};
-      sharedOutfit.items.map(productById).filter(Boolean).forEach((product) => { state.look[product.category] = product; });
+      sharedOutfit.items.map(productById).filter(Boolean).forEach((product) => { state.look[lookSlotFor(product)] = product; });
       renderLook();
       document.querySelector("#builder-message").textContent = `A little inspiration: ${sharedOutfit.name}`;
+    } else if (params.has("top") || params.has("bottom")) {
+      const top = productById(params.get("top"));
+      const bottom = productById(params.get("bottom"));
+      if (top?.category === "Top") state.look.Top = top;
+      if (bottom?.category === "Bottom") state.look.Bottom = bottom;
+      renderLook();
+      document.querySelector("#builder-message").textContent = "We added this popular pair. Pick a finishing touch to complete it.";
+    }
+    if (currentView === "lookbook") {
       document.querySelector("#builder").scrollIntoView();
     }
   } catch (error) {
