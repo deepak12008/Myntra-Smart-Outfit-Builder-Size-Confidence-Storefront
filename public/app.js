@@ -2,6 +2,10 @@ const profileId = localStorage.getItem("style-edit-profile") || crypto.randomUUI
 localStorage.setItem("style-edit-profile", profileId);
 const currentView = document.documentElement.dataset.view || (location.pathname === "/lookbook" ? "lookbook" : location.pathname === "/shop" ? "shop" : location.pathname === "/new-in" ? "new-in" : "home");
 document.documentElement.dataset.view = currentView;
+const announcement = document.querySelector(".announcement");
+if (currentView === "shop" && announcement) {
+  setTimeout(() => announcement.classList.add("is-hidden"), 5000);
+}
 const cart = readCart();
 const state = { profileId, products: [], outfits: [], look: {}, cart, cartHistory: readCartHistory("style-edit-cart-history", cart), cartRedoHistory: readCartHistory("style-edit-cart-redo", cart), selectedProduct: null, fit: null, pendingRegularProductId: null, regularFitTimers: new Map(), toastTimer: null };
 const productGrid = document.querySelector("#product-grid");
@@ -83,13 +87,15 @@ function filteredProducts() {
   const query = document.querySelector("#search").value.trim().toLowerCase();
   const category = document.querySelector("#category-filter").value;
   const occasion = document.querySelector("#occasion-filter").value;
-  const budget = Number(document.querySelector("#budget-filter").value) || Infinity;
+  const minPrice = Number(document.querySelector("#min-price-filter").value) || 0;
+  const maxPrice = Number(document.querySelector("#max-price-filter").value) || Infinity;
   const size = document.querySelector("#size-filter").value;
   return state.products.filter((product) =>
     (!query || `${product.name} ${product.brand} ${product.color} ${product.occasion}`.toLowerCase().includes(query)) &&
     (!category || product.category === category) &&
     (!occasion || product.occasion === occasion) &&
-    product.price < budget &&
+    product.price >= minPrice &&
+    product.price <= maxPrice &&
     (!size || product.sizes.includes(size))
   );
 }
@@ -101,7 +107,7 @@ function renderProducts() {
     <article class="product-card">
       <div class="product-image-wrap"><img class="product-image" src="${imageUrl(product)}" alt="${escapeHtml(product.name)}" loading="lazy" onerror="this.style.opacity='0'"><span class="product-tag">${escapeHtml(product.occasion.toUpperCase())}</span></div>
       <div class="product-actions"><button class="quick-add" data-add="${product.id}">${currentView === "lookbook" ? "ADD TO LOOK" : "FIND MY FIT"} &nbsp; +</button><button class="regular-fit-button" type="button" data-regular-fit="${escapeHtml(product.id)}">REGULAR</button><span class="regular-fit-result" data-regular-result="${escapeHtml(product.id)}" role="status" aria-live="polite"></span></div>
-      <div class="product-meta"><span class="product-brand">${escapeHtml(product.brand.toUpperCase())}</span><p class="product-name">${escapeHtml(product.name)}</p><div class="product-bottom"><strong class="product-price">${money(product.price)}</strong><span class="product-colour">${escapeHtml(product.color)}</span></div><span class="product-fit">Sizes ${product.sizes.join(" · ")}</span></div>
+      <div class="product-meta"><span class="product-brand">${escapeHtml(product.brand.toUpperCase())}</span><p class="product-name">${escapeHtml(product.name)}</p><div class="product-bottom"><strong class="product-price">${money(product.price)}</strong><span class="product-colour">${escapeHtml(product.color)}</span></div></div>
     </article>`).join("") : `<p class="empty-note">No matches just yet. Try a different filter?</p>`;
 }
 const newArrivalSets = [
@@ -194,6 +200,7 @@ function renderCart() {
 }
 async function renderInsights() {
   const container = document.querySelector("#insights-grid");
+  if (!container) return;
   try {
     const insight = await api("/api/insights");
     const outfits = insight.popularOutfits.length ? insight.popularOutfits.map((outfit) => `<div class="insight-row"><strong>${escapeHtml(outfit.name)}</strong><span>♡ ${outfit.saves} ${outfit.saves === 1 ? "save" : "saves"}</span></div>`).join("") : `<p class="insight-empty">Saved looks show up here once the community gets styling.</p>`;
@@ -345,7 +352,7 @@ headerSearch.addEventListener("input", () => {
   catalogSearch.value = headerSearch.value;
   renderProducts();
 });
-document.querySelectorAll("#category-filter,#occasion-filter,#budget-filter,#size-filter").forEach((control) => control.addEventListener("change", renderProducts));
+document.querySelectorAll("#category-filter,#occasion-filter,#min-price-filter,#max-price-filter,#size-filter").forEach((control) => control.addEventListener("change", renderProducts));
 document.querySelector("#save-outfit").addEventListener("click", async () => {
   try {
     const outfit = await api("/api/outfits", { method: "POST", body: JSON.stringify({ name: "My feel-good look", profileId: state.profileId, items: ["Top", "Bottom", "Footwear"].map((slot) => state.look[slot].id) }) });

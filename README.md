@@ -4,7 +4,7 @@ A Myntra-inspired storefront for product discovery, outfit building, and size co
 
 ## Features
 
-- Search and filter a sample catalog by category, occasion, budget, and size.
+- Search and filter a sample catalog by category, occasion, price range, and size.
 - Browse three outfit pairs shipped within the last 30 days in New In.
 - Build, save, and share outfits from the lookbook.
 - Get a fit recommendation from height, weight, and preferred fit.

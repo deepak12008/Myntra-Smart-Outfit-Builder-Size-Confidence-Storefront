@@ -16,7 +16,7 @@
   <header class="site-header">
     <a class="brand" href="/" aria-label="Myntra home"><img class="brand-logo" src="https://upload.wikimedia.org/wikipedia/commons/thumb/f/f0/65c5da9f878952603e370d03_Myntra-Logo_1.svg/330px-65c5da9f878952603e370d03_Myntra-Logo_1.svg.png" alt="Myntra"></a>
     <nav class="main-nav" aria-label="Main navigation">
-      <a href="/new-in">NEW IN</a><a href="/shop#catalog">CLOTHING</a><a href="/shop#catalog">OCCASIONS</a>
+      <a href="/new-in">NEW IN</a><a href="/shop#catalog">CLOTHING</a>
     </nav>
     <div class="header-actions"><label class="header-search"><span aria-hidden="true">⌕</span><input type="search" id="header-search" placeholder="Search for products, brands and more" aria-label="Search catalog"></label><button class="size-button" id="open-size" type="button">SIZE</button><a class="pair-button" href="/lookbook"><span aria-hidden="true">✳</span> PAIR</a><button class="bag-button" id="open-cart"><svg class="bag-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M5 8h14l1 13H4L5 8Z" stroke="currentColor" stroke-width="1.7"/><path d="M9 9V6a3 3 0 0 1 6 0v3" stroke="currentColor" stroke-width="1.7"/></svg><span>BAG</span><span id="cart-count">0</span></button></div>
   </header>
@@ -79,8 +79,9 @@
         <label class="search-field"><span>⌕</span><input type="search" id="search" placeholder="Try “linen shirt”" aria-label="Search products"></label>
         <select id="category-filter" aria-label="Filter by category"><option value="">All pieces</option><option>Top</option><option>Bottom</option><option>Footwear</option><option>Accessory</option></select>
         <select id="occasion-filter" aria-label="Filter by occasion"><option value="">Any occasion</option><option>Casual</option><option>Ethnic</option><option>Party</option><option>Office</option></select>
-        <select id="budget-filter" aria-label="Filter by budget"><option value="">Any budget</option><option value="1000">Under ₹1,000</option><option value="2000">Under ₹2,000</option><option value="3000">Under ₹3,000</option></select>
-        <select id="size-filter" aria-label="Filter by size"><option value="">All sizes</option><option>S</option><option>M</option><option>L</option><option>XL</option></select>
+        <select id="min-price-filter" aria-label="Lower price limit"><option value="">Lower limit</option><option value="500">₹500</option><option value="1000">₹1,000</option><option value="1500">₹1,500</option><option value="2000">₹2,000</option><option value="2500">₹2,500</option><option value="3000">₹3,000</option></select>
+        <select id="max-price-filter" aria-label="Upper price limit"><option value="">Upper limit</option><option value="1000">Up to ₹1,000</option><option value="1500">Up to ₹1,500</option><option value="2000">Up to ₹2,000</option><option value="2500">Up to ₹2,500</option><option value="3000">Up to ₹3,000</option><option value="3500">Up to ₹3,500</option><option value="4000">Up to ₹4,000</option></select>
+        <select id="size-filter" aria-label="Filter by size"><option value="">Regular</option><option>S</option><option>M</option><option>L</option><option>XL</option></select>
       </div>
       <div class="product-grid" id="product-grid"><div class="loading-state">Finding your next favourite…</div></div>
     </section>
@@ -109,15 +110,6 @@
       <div class="saved-grid" id="saved-grid"><p class="empty-note">Your saved looks will live here. Go on, make one.</p></div>
     </section>
 
-    <section class="fit-section" id="fit-guide">
-      <div class="fit-art"><div class="fit-art-inner"><span class="fit-big-number">YOU,<br>BETTER<br><em>FITTED.</em></span><span class="fit-art-spark">✳</span><span class="fit-art-caption">A LITTLE LESS GUESSING.<br>A LOT MORE FEELING GOOD.</span></div></div>
-      <div class="fit-copy"><p class="eyebrow">A FITTING ROOM IN YOUR POCKET</p><h2>Find your <em>feel-good fit.</em></h2><p>Share a few basics and your preferred fit. We’ll suggest a starting size and show you how confident we are in the match.</p><div class="fit-steps"><div><span>01</span><strong>Tell us a little</strong><small>Height, weight, the fit you love.</small></div><div><span>02</span><strong>Get a starting point</strong><small>A size suggestion for this piece.</small></div><div><span>03</span><strong>Shop feeling good</strong><small>Real fit feedback makes it better.</small></div></div><p class="fit-disclaimer">An estimate, not a guarantee. Brand sizing varies—check the product details, too.</p><a class="text-link" href="#catalog">FIND SOMETHING TO TRY ON →</a></div>
-    </section>
-
-    <section class="section insights-section" id="insights">
-      <div class="section-heading"><div><p class="eyebrow">A BETTER FIT, TOGETHER</p><h2>The community <em>edit.</em></h2></div><span class="insight-note">Real saves. Real feedback. A smarter next pick.</span></div>
-      <div class="insights-grid" id="insights-grid"><div class="loading-state">Gathering the good stuff…</div></div>
-    </section>
   </main>
 
   <footer class="site-footer"><a class="brand" href="/" aria-label="Myntra home"><img class="brand-logo" src="https://upload.wikimedia.org/wikipedia/commons/thumb/f/f0/65c5da9f878952603e370d03_Myntra-Logo_1.svg/330px-65c5da9f878952603e370d03_Myntra-Logo_1.svg.png" alt="Myntra"></a><p>Get dressed. Feel good. Do your thing.</p><span>MADE WITH A LITTLE MORE YOU IN MIND &nbsp; ✳</span></footer>
