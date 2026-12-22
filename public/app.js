@@ -1,6 +1,7 @@
 const profileId = localStorage.getItem("style-edit-profile") || crypto.randomUUID();
 localStorage.setItem("style-edit-profile", profileId);
 const themeToggle = document.querySelector("#theme-toggle");
+const regularPreferenceButton = document.querySelector("#regular-fit-preference");
 function applyTheme(theme) {
   const isDark = theme === "dark";
   document.documentElement.dataset.theme = isDark ? "dark" : "light";
@@ -15,10 +16,21 @@ themeToggle.addEventListener("click", () => {
   applyTheme(theme);
   localStorage.setItem("style-edit-theme", theme);
 });
+function syncRegularPreference() {
+  const isRegular = (localStorage.getItem("style-edit-preference") || "Regular") === "Regular";
+  regularPreferenceButton.setAttribute("aria-pressed", String(isRegular));
+  regularPreferenceButton.querySelector("span").textContent = isRegular ? "✓" : "→";
+}
+syncRegularPreference();
+regularPreferenceButton.addEventListener("click", () => {
+  localStorage.setItem("style-edit-preference", "Regular");
+  syncRegularPreference();
+  document.querySelector("#regular-preference-status").textContent = "Regular fit preference selected.";
+});
 const currentView = document.documentElement.dataset.view || (location.pathname === "/lookbook" ? "lookbook" : location.pathname === "/shop" ? "shop" : location.pathname === "/new-in" ? "new-in" : "home");
 document.documentElement.dataset.view = currentView;
 const announcement = document.querySelector(".announcement");
-if (currentView === "shop" && announcement) {
+if (announcement) {
   setTimeout(() => announcement.classList.add("is-hidden"), 5000);
 }
 const cart = readCart();
@@ -145,7 +157,7 @@ function renderNewIn() {
     if (!top || !bottom || !Number.isFinite(shippedAt) || shippedAt > now || now - shippedAt >= 30 * dayMs) return [];
     const daysAgo = Math.floor((now - shippedAt) / dayMs);
     const shippedLabel = daysAgo === 0 ? "SHIPPED TODAY" : `SHIPPED ${daysAgo} DAYS AGO`;
-    return [`<a class="new-in-card" href="/lookbook?top=${encodeURIComponent(top.id)}&amp;bottom=${encodeURIComponent(bottom.id)}">
+    return [`<a class="new-in-card" href="/lookbook?top=${encodeURIComponent(top.id)}&amp;bottom=${encodeURIComponent(bottom.id)}#builder">
       <div class="new-in-images"><img src="${imageUrl(top)}" alt="${escapeHtml(top.name)}" loading="lazy"><img src="${imageUrl(bottom)}" alt="${escapeHtml(bottom.name)}" loading="lazy"></div>
       <div class="new-in-details"><span class="new-in-shipped">${shippedLabel} · NEW IN</span><h3>${escapeHtml(set.name)}</h3><p>${escapeHtml(top.name)} + ${escapeHtml(bottom.name)}</p><div><strong>${money(top.price + bottom.price)}</strong><span>BUILD THIS PAIR →</span></div></div>
     </a>`];
@@ -317,6 +329,7 @@ document.querySelector("#calculate-fit").addEventListener("click", () => {
   localStorage.setItem("style-edit-height", String(height));
   localStorage.setItem("style-edit-weight", String(weight));
   localStorage.setItem("style-edit-preference", preference);
+  syncRegularPreference();
   state.fit = recommendFit(height, weight, preference, state.selectedProduct);
   const result = document.querySelector("#fit-result");
   const addAction = state.fit.available
@@ -347,6 +360,7 @@ document.querySelector("#size-profile-form").addEventListener("submit", (event) 
   localStorage.setItem("style-edit-height", String(height));
   localStorage.setItem("style-edit-weight", String(weight));
   localStorage.setItem("style-edit-preference", preference);
+  syncRegularPreference();
   const pendingProductId = state.pendingRegularProductId;
   state.pendingRegularProductId = null;
   document.querySelector("#size-profile-dialog").close();
@@ -412,7 +426,7 @@ document.querySelector("#save-outfit").addEventListener("click", async () => {
   } catch (error) { showToast(error.message); }
 });
 async function shareOutfit(outfit) {
-  const shareUrl = `${location.origin}/lookbook?look=${encodeURIComponent(outfit.id)}#saved`;
+  const shareUrl = `${location.origin}/lookbook?look=${encodeURIComponent(outfit.id)}#builder`;
   try {
     await navigator.clipboard.writeText(shareUrl);
     showToast("Share link copied. Send a little inspiration.");
@@ -609,7 +623,10 @@ async function start() {
       document.querySelector("#builder-message").textContent = "We added this popular pair. Pick a finishing touch to complete it.";
     }
     if (currentView === "lookbook") {
-      document.querySelector("#builder").scrollIntoView();
+      if ((params.has("look") || params.has("top") || params.has("bottom")) && location.hash !== "#builder") {
+        history.replaceState(null, "", `${location.pathname}${location.search}#builder`);
+      }
+      document.querySelector("#builder").scrollIntoView({ behavior: "instant", block: "start" });
     }
   } catch (error) {
     productGrid.innerHTML = `<p class="empty-note">The shop couldn't load. ${escapeHtml(error.message)} Refresh to try again.</p>`;
