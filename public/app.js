@@ -1,5 +1,20 @@
 const profileId = localStorage.getItem("style-edit-profile") || crypto.randomUUID();
 localStorage.setItem("style-edit-profile", profileId);
+const themeToggle = document.querySelector("#theme-toggle");
+function applyTheme(theme) {
+  const isDark = theme === "dark";
+  document.documentElement.dataset.theme = isDark ? "dark" : "light";
+  document.querySelector('meta[name="theme-color"]').content = isDark ? "#000000" : "#ffffff";
+  themeToggle.setAttribute("aria-pressed", String(isDark));
+  themeToggle.setAttribute("aria-label", isDark ? "Switch to light theme" : "Switch to dark theme");
+  themeToggle.querySelector("span").textContent = isDark ? "☀" : "☾";
+}
+applyTheme(localStorage.getItem("style-edit-theme") === "dark" ? "dark" : "light");
+themeToggle.addEventListener("click", () => {
+  const theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  applyTheme(theme);
+  localStorage.setItem("style-edit-theme", theme);
+});
 const currentView = document.documentElement.dataset.view || (location.pathname === "/lookbook" ? "lookbook" : location.pathname === "/shop" ? "shop" : location.pathname === "/new-in" ? "new-in" : "home");
 document.documentElement.dataset.view = currentView;
 const announcement = document.querySelector(".announcement");
@@ -110,6 +125,10 @@ function renderProducts() {
       <div class="product-meta"><span class="product-brand">${escapeHtml(product.brand.toUpperCase())}</span><p class="product-name">${escapeHtml(product.name)}</p><div class="product-bottom"><strong class="product-price">${money(product.price)}</strong><span class="product-colour">${escapeHtml(product.color)}</span></div></div>
     </article>`).join("") : `<p class="empty-note">No matches just yet. Try a different filter?</p>`;
 }
+function renderComplaintProducts() {
+    const select = document.querySelector("#complaint-product");
+    select.innerHTML = `<option value="">Choose a cloth</option>${state.products.map((product) => `<option value="${escapeHtml(product.id)}">${escapeHtml(product.name)} · ${escapeHtml(product.brand)}</option>`).join("")}`;
+}
 const newArrivalSets = [
   { name: "Easy layers, just landed", topId: "top-01", bottomId: "bottom-03", shippedAt: "2026-12-18" },
   { name: "The festive refresh", topId: "top-02", bottomId: "bottom-04", shippedAt: "2026-12-06" },
@@ -173,6 +192,11 @@ function updateCartCount() {
   document.querySelector("#redo-cart").disabled = !state.cartRedoHistory.length;
 }
 function addProductToCart(product, size, fit) {
+  if (!product.sizes.includes(size)) {
+    const card = [...productGrid.querySelectorAll(".product-card")].find((item) => item.querySelector("[data-regular-fit]")?.dataset.regularFit === product.id);
+    showSizeUnavailable(product, size, card);
+    return false;
+  }
   const item = { cartItemId: crypto.randomUUID(), productId: product.id, size, fit };
   const index = state.cart.length;
   state.cart.splice(index, 0, item);
@@ -182,6 +206,7 @@ function addProductToCart(product, size, fit) {
   delete checkoutArea.dataset.mode;
   checkoutArea.innerHTML = "";
   renderCart();
+  return true;
 }
 function renderCart() {
   const container = document.querySelector("#cart-items");
@@ -215,14 +240,12 @@ function recommendFit(height, weight, preference, product) {
   const base = bmi < 18.5 ? 0 : bmi < 24.5 ? 1 : bmi < 29.5 ? 2 : 3;
   const heightAdjustment = height > 178 ? 1 : height < 155 ? -1 : 0;
   const fitAdjustment = preference === "Slim" ? -1 : preference === "Relaxed" ? 1 : 0;
-  const target = Math.max(0, Math.min(3, base + heightAdjustment + fitAdjustment));
+  const feedbackAdjustment = product.sizeAdjustment === 1 || product.sizeAdjustment === -1 ? product.sizeAdjustment : 0;
+  const target = Math.max(0, Math.min(3, base + heightAdjustment + fitAdjustment + feedbackAdjustment));
   const allSizes = ["S", "M", "L", "XL"];
-  const recommended = allSizes[target];
-  const available = product.sizes;
-  const size = available.includes(recommended) ? recommended : [...available].sort((a, b) => Math.abs(allSizes.indexOf(a) - target) - Math.abs(allSizes.indexOf(b) - target))[0];
-  const distance = Math.abs(allSizes.indexOf(size) - target);
-  const confidence = Math.max(64, Math.min(95, 92 - Math.round(Math.abs(bmi - 22) * 1.5) - distance * 14 - (preference === "Regular" ? 0 : 3)));
-  return { size, confidence, adjusted: size !== recommended };
+  const size = allSizes[target];
+  const confidence = Math.max(64, Math.min(95, 92 - Math.round(Math.abs(bmi - 22) * 1.5) - (preference === "Regular" ? 0 : 3)));
+  return { size, confidence, available: product.sizes.includes(size) };
 }
 function openSizeProfile(pendingProductId = null) {
   state.pendingRegularProductId = pendingProductId;
@@ -242,18 +265,36 @@ function showRegularRecommendation(product, card) {
   }
   const fit = recommendFit(height, weight, "Regular", product);
   const result = card?.querySelector(".regular-fit-result");
+  if (!fit.available) {
+    showSizeUnavailable(product, fit.size, card);
+    return;
+  }
   if (result) {
     const message = `Size ${fit.size} · ${fit.confidence}% confidence`;
     const existingTimer = state.regularFitTimers.get(product.id);
     if (existingTimer) clearTimeout(existingTimer);
+    result.classList.remove("is-error");
     result.textContent = message;
     state.regularFitTimers.set(product.id, setTimeout(() => {
       if (result.textContent === message) result.textContent = "";
       state.regularFitTimers.delete(product.id);
     }, 1000));
   }
-  addProductToCart(product, fit.size, "Regular");
+  if (!addProductToCart(product, fit.size, "Regular")) return;
   showToast(`Size ${fit.size} added to your bag.`);
+}
+function showSizeUnavailable(product, size, card) {
+  const productCard = card || [...productGrid.querySelectorAll(".product-card")].find((item) => item.querySelector("[data-regular-fit]")?.dataset.regularFit === product.id);
+  const result = productCard?.querySelector(".regular-fit-result");
+  if (!result) {
+    showToast(`Size ${size} is not available.`);
+    return;
+  }
+  const existingTimer = state.regularFitTimers.get(product.id);
+  if (existingTimer) clearTimeout(existingTimer);
+  state.regularFitTimers.delete(product.id);
+  result.classList.add("is-error");
+  result.textContent = `Size ${size} is not available`;
 }
 function openFitAdvisor(product) {
   state.selectedProduct = product;
@@ -278,10 +319,17 @@ document.querySelector("#calculate-fit").addEventListener("click", () => {
   localStorage.setItem("style-edit-preference", preference);
   state.fit = recommendFit(height, weight, preference, state.selectedProduct);
   const result = document.querySelector("#fit-result");
-  result.innerHTML = `<div class="fit-result-head"><strong>Your starting size: ${state.fit.size}</strong><span>${state.fit.confidence}% fit confidence</span></div><div class="confidence-track"><span style="width:${state.fit.confidence}%"></span></div><p>${state.fit.adjusted ? "We suggested the closest available size for this piece. " : ""}${preference} fit · A helpful estimate, not a guarantee.</p><button class="button button-dark full-button" id="add-fitted-item">ADD SIZE ${state.fit.size} TO BAG <span>→</span></button>`;
+  const addAction = state.fit.available
+    ? `<button class="button button-dark full-button" id="add-fitted-item">ADD SIZE ${state.fit.size} TO BAG <span>→</span></button>`
+    : `<p class="fit-size-error">Size ${state.fit.size} is not available</p>`;
+  result.innerHTML = `<div class="fit-result-head"><strong>Your starting size: ${state.fit.size}</strong><span>${state.fit.confidence}% fit confidence</span></div><div class="confidence-track"><span style="width:${state.fit.confidence}%"></span></div><p>${preference} fit · A helpful estimate, not a guarantee.</p>${addAction}`;
   result.classList.add("is-visible");
+  if (!state.fit.available) {
+    showSizeUnavailable(state.selectedProduct, state.fit.size);
+    return;
+  }
   document.querySelector("#add-fitted-item").addEventListener("click", () => {
-    addProductToCart(state.selectedProduct, state.fit.size, preference);
+    if (!addProductToCart(state.selectedProduct, state.fit.size, preference)) return;
     document.querySelector("#fit-dialog").close();
     document.querySelector("#cart-dialog").showModal();
     showToast("Good choice. Added to your bag.");
@@ -454,27 +502,89 @@ document.querySelector("#checkout-area").addEventListener("submit", async (event
     await renderInsights();
     document.querySelector("#checkout-area").querySelector("#leave-feedback").addEventListener("click", () => {
       const first = purchased[0];
-      document.querySelector(".feedback-order").textContent = `Order #${order.id} · Size ${first.size}`;
-      document.querySelector("#feedback-dialog").dataset.orderId = order.id;
-      document.querySelector("#feedback-dialog").dataset.productId = first.productId;
-      document.querySelector("#feedback-dialog").dataset.size = first.size;
-      document.querySelector("#feedback-dialog").showModal();
+      const dialog = document.querySelector("#feedback-dialog");
+      const productSelect = document.querySelector("#feedback-product");
+      productSelect.innerHTML = purchased.map((item, index) => {
+        const product = productById(item.productId);
+        return `<option value="${index}" data-product-id="${escapeHtml(item.productId)}" data-size="${escapeHtml(item.size)}">${escapeHtml(product?.name || "Product")} · Size ${escapeHtml(item.size)}</option>`;
+      }).join("");
+      productSelect.value = "0";
+      document.querySelector(".feedback-order").textContent = `Order #${order.id}`;
+      dialog.dataset.orderId = order.id;
+      dialog.dataset.productId = first.productId;
+      dialog.dataset.size = first.size;
+      dialog.showModal();
     });
   } catch (error) { showToast(error.message); button.disabled = false; }
+});
+document.querySelector("#feedback-product").addEventListener("change", (event) => {
+  const option = event.target.selectedOptions[0];
+  if (!option) return;
+  const dialog = document.querySelector("#feedback-dialog");
+  dialog.dataset.productId = option.dataset.productId;
+  dialog.dataset.size = option.dataset.size;
 });
 document.querySelector("#feedback-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const dialog = document.querySelector("#feedback-dialog");
   try {
-    await api("/api/feedback", { method: "POST", body: JSON.stringify({ orderId: dialog.dataset.orderId, productId: dialog.dataset.productId, size: dialog.dataset.size, reason: document.querySelector("#feedback-reason").value }) });
-    document.querySelector("#feedback-message").textContent = "Thank you. Your fit note helps the next person find their feel-good fit.";
+    const feedback = await api("/api/feedback", { method: "POST", body: JSON.stringify({ orderId: dialog.dataset.orderId, productId: dialog.dataset.productId, size: dialog.dataset.size, reason: document.querySelector("#feedback-reason").value }) });
+    state.products = state.products.map((product) => product.id === feedback.productId
+      ? { ...product, sizeAdjustment: feedback.sizeAdjustment }
+      : product);
+    const adjustmentMessage = feedback.sizeAdjustment > 0
+      ? " We’ll recommend one size larger for this item."
+      : feedback.sizeAdjustment < 0
+        ? " We’ll recommend one size smaller for this item."
+        : "";
+    document.querySelector("#feedback-message").textContent = `Thank you. Your feedback helps improve this item’s fit guidance.${adjustmentMessage}`;
     await renderInsights();
     setTimeout(() => dialog.close(), 1100);
   } catch (error) { document.querySelector("#feedback-message").textContent = error.message; }
 });
+document.querySelector("#open-complaint").addEventListener("click", () => {
+  const form = document.querySelector("#complaint-form");
+  form.reset();
+  document.querySelector("#complaint-message").textContent = "";
+  document.querySelector("#complaint-dialog").showModal();
+});
+document.querySelector("#complaint-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  button.disabled = true;
+  try {
+    const complaint = await api("/api/complaints", {
+      method: "POST",
+      body: JSON.stringify({
+        productId: document.querySelector("#complaint-product").value,
+        sizeIssue: document.querySelector("#complaint-size-issue").value,
+        comment: document.querySelector("#complaint-text").value,
+      }),
+    });
+    state.products = state.products.map((product) => product.id === complaint.productId
+      ? { ...product, sizeAdjustment: complaint.sizeAdjustment }
+      : product);
+    const adjustmentMessage = complaint.sizeAdjustment > 0
+      ? " We’ll recommend one size larger for this item."
+      : complaint.sizeAdjustment < 0
+        ? " We’ll recommend one size smaller for this item."
+        : "";
+    document.querySelector("#complaint-message").textContent = `Your complaint was submitted.${adjustmentMessage}`;
+    setTimeout(() => {
+      document.querySelector("#complaint-dialog").close();
+      form.reset();
+      button.disabled = false;
+    }, 1400);
+  } catch (error) {
+    document.querySelector("#complaint-message").textContent = error.message;
+    button.disabled = false;
+  }
+});
 async function start() {
   try {
     state.products = await api("/api/products");
+    renderComplaintProducts();
     state.outfits = await api(`/api/outfits?profileId=${encodeURIComponent(state.profileId)}`);
     renderProducts();
     renderNewIn();

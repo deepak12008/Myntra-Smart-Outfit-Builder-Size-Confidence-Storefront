@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Find your fit, build your look, and shop with confidence.">
   <title>Myntra Style Edit — Outfit Studio</title>
-  <script>document.documentElement.dataset.view = location.pathname === "/lookbook" ? "lookbook" : location.pathname === "/shop" ? "shop" : "home";</script>
+  <script>document.documentElement.dataset.view = location.pathname === "/lookbook" ? "lookbook" : location.pathname === "/shop" ? "shop" : "home"; const darkTheme = localStorage.getItem("style-edit-theme") === "dark"; document.documentElement.dataset.theme = darkTheme ? "dark" : "light"; document.querySelector('meta[name="theme-color"]').content = darkTheme ? "#000000" : "#ffffff";</script>
   <link rel="preconnect" href="https://images.unsplash.com">
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" defer></script>
@@ -18,7 +18,7 @@
     <nav class="main-nav" aria-label="Main navigation">
       <a href="/new-in">NEW IN</a><a href="/shop#catalog">CLOTHING</a>
     </nav>
-    <div class="header-actions"><label class="header-search"><span aria-hidden="true">⌕</span><input type="search" id="header-search" placeholder="Search for products, brands and more" aria-label="Search catalog"></label><button class="size-button" id="open-size" type="button">SIZE</button><a class="pair-button" href="/lookbook"><span aria-hidden="true">✳</span> PAIR</a><button class="bag-button" id="open-cart"><svg class="bag-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M5 8h14l1 13H4L5 8Z" stroke="currentColor" stroke-width="1.7"/><path d="M9 9V6a3 3 0 0 1 6 0v3" stroke="currentColor" stroke-width="1.7"/></svg><span>BAG</span><span id="cart-count">0</span></button></div>
+    <div class="header-actions"><label class="header-search"><span aria-hidden="true">⌕</span><input type="search" id="header-search" placeholder="Search for products, brands and more" aria-label="Search catalog"></label><button class="size-button" id="open-size" type="button">SIZE</button><button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to dark theme" aria-pressed="false"><span aria-hidden="true">☾</span></button><a class="pair-button" href="/lookbook"><span aria-hidden="true">✳</span> PAIR</a><button class="bag-button" id="open-cart"><svg class="bag-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M5 8h14l1 13H4L5 8Z" stroke="currentColor" stroke-width="1.7"/><path d="M9 9V6a3 3 0 0 1 6 0v3" stroke="currentColor" stroke-width="1.7"/></svg><span>BAG</span><span id="cart-count">0</span></button></div>
   </header>
 
   <main>
@@ -74,6 +74,7 @@
     <section class="section catalog-section" id="catalog">
       <div class="section-heading">
         <div><p class="eyebrow">A LITTLE SOMETHING FOR EVERY DAY</p><h2>Pieces with <em>potential.</em></h2></div>
+        <button class="complaint-button" id="open-complaint" type="button" aria-haspopup="dialog">COMPLAIN</button>
       </div>
       <div class="filter-bar">
         <label class="search-field"><span>⌕</span><input type="search" id="search" placeholder="Try “linen shirt”" aria-label="Search products"></label>
@@ -81,7 +82,7 @@
         <select id="occasion-filter" aria-label="Filter by occasion"><option value="">Any occasion</option><option>Casual</option><option>Ethnic</option><option>Party</option><option>Office</option></select>
         <select id="min-price-filter" aria-label="Lower price limit"><option value="">Lower limit</option><option value="500">₹500</option><option value="1000">₹1,000</option><option value="1500">₹1,500</option><option value="2000">₹2,000</option><option value="2500">₹2,500</option><option value="3000">₹3,000</option></select>
         <select id="max-price-filter" aria-label="Upper price limit"><option value="">Upper limit</option><option value="1000">Up to ₹1,000</option><option value="1500">Up to ₹1,500</option><option value="2000">Up to ₹2,000</option><option value="2500">Up to ₹2,500</option><option value="3000">Up to ₹3,000</option><option value="3500">Up to ₹3,500</option><option value="4000">Up to ₹4,000</option></select>
-        <select id="size-filter" aria-label="Filter by size"><option value="">Regular</option><option>S</option><option>M</option><option>L</option><option>XL</option></select>
+        <select id="size-filter" aria-label="Filter by size"><option value="">Regular</option><option value="">Any size</option><option>S</option><option>M</option><option>L</option><option>XL</option></select>
       </div>
       <div class="product-grid" id="product-grid"><div class="loading-state">Finding your next favourite…</div></div>
     </section>
@@ -152,8 +153,19 @@
   <dialog class="feedback-dialog" id="feedback-dialog">
     <form method="dialog"><button class="dialog-close" aria-label="Close fit feedback">×</button></form>
     <p class="eyebrow">HELP US GET BETTER</p><h2>How did the <em>fit feel?</em></h2><p class="feedback-order"></p>
-    <form id="feedback-form"><label>WHAT BEST DESCRIBES IT?<select id="feedback-reason" required><option value="">Pick one</option><option>Too small</option><option>Too large</option><option>Uncomfortable</option><option>Style mismatch</option><option>Other</option></select></label><button class="button button-dark full-button">SEND FEEDBACK <span>→</span></button></form>
+    <form id="feedback-form"><label>WHICH ITEM IS THIS ABOUT?<select id="feedback-product" required></select></label><label>WHAT BEST DESCRIBES IT?<select id="feedback-reason" required><option value="">Pick one</option><option>Too small</option><option>Too large</option><option>Uncomfortable</option><option>Style mismatch</option><option>Other</option></select></label><button class="button button-dark full-button">SEND FEEDBACK <span>→</span></button></form>
     <p class="inline-message" id="feedback-message" aria-live="polite"></p>
+  </dialog>
+  <dialog class="complaint-dialog" id="complaint-dialog">
+    <form method="dialog"><button class="dialog-close" aria-label="Close complaint form">×</button></form>
+    <p class="eyebrow">WE’RE LISTENING</p><h2>Tell us what’s <em>not right.</em></h2><p class="complaint-description">Choose the item and tell us what happened.</p>
+    <form id="complaint-form">
+      <label>WHICH ITEM?<select id="complaint-product" required><option value="">Choose a cloth</option></select></label>
+      <label>WHAT’S THE FIT ISSUE?<select id="complaint-size-issue" required><option value="">Choose an issue</option><option value="Too small">Runs smaller than expected</option><option value="Too large">Runs larger than expected</option><option value="Other">Other complaint</option></select></label>
+      <label>YOUR COMPLAINT<textarea id="complaint-text" rows="4" minlength="5" maxlength="1000" required placeholder="Tell us what happened…"></textarea></label>
+      <button class="button button-dark full-button" type="submit">SEND COMPLAINT <span>→</span></button>
+    </form>
+    <p class="inline-message" id="complaint-message" role="status" aria-live="polite"></p>
   </dialog>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </body>

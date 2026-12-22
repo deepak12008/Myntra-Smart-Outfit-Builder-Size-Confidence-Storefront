@@ -176,8 +176,22 @@ function initializeDatabase(database: StoreDatabase) {
   importLegacyJson(database);
 }
 
+function ensureComplaintTable(database: StoreDatabase) {
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS complaints (
+      id TEXT PRIMARY KEY,
+      product_id TEXT NOT NULL REFERENCES products(id),
+      size_issue TEXT NOT NULL CHECK(size_issue IN ('Too small', 'Too large', 'Other')),
+      comment TEXT NOT NULL CHECK(length(comment) BETWEEN 5 AND 1000),
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS complaints_product_id ON complaints(product_id);
+  `);
+}
+
 export const db = globalThis.outfitDatabase ?? new Database(getDatabasePath());
 if (!globalThis.outfitDatabase) {
   initializeDatabase(db);
   globalThis.outfitDatabase = db;
 }
+ensureComplaintTable(db);

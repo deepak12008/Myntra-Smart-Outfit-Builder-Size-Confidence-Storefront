@@ -9,6 +9,7 @@ export type Product = {
   occasion: Occasion;
   price: number;
   sizes: string[];
+  sizeAdjustment?: -1 | 0 | 1;
   color: string;
   image: string;
 };

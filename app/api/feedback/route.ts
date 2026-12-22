@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/database";
 import { isRecord, readJsonBody, RequestValidationError } from "@/lib/http";
+import { getProductSizeAdjustment } from "@/lib/size-feedback";
 
 export const runtime = "nodejs";
 
@@ -41,5 +42,8 @@ export async function POST(request: Request) {
     INSERT INTO feedback (id, order_id, product_id, size, reason, created_at)
     VALUES (?, ?, ?, ?, ?, ?)
   `).run(entry.id, entry.orderId, entry.productId, entry.size, entry.reason, entry.createdAt);
-  return NextResponse.json(entry, { status: 201 });
+  return NextResponse.json({
+    ...entry,
+    sizeAdjustment: getProductSizeAdjustment(entry.productId),
+  }, { status: 201 });
 }
